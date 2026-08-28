@@ -1,0 +1,26 @@
+[package]
+name = "rtcm3-cli"
+description = "Command-line decoder for RTCM3 GNSS RTK correction streams, built on rtcm3"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/rtcm3-cli"
+readme = "../../README.md"
+keywords = ["rtcm", "gnss", "gps", "cli", "rtk"]
+categories = ["command-line-utilities", "parser-implementations"]
+
+[[bin]]
+name = "rtcm3"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+rtcm3 = { path = "../rtcm3", version = "0.1.0" }
+clap = { version = "4", features = ["derive"] }
+anyhow = "1"

@@ -1,0 +1,20 @@
+[package]
+name = "rtcm3"
+description = "no_std, no_alloc parser and encoder for RTCM3 GNSS RTK correction messages"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/rtcm3"
+readme = "../../README.md"
+keywords = ["rtcm", "gnss", "gps", "no-std", "rtk"]
+categories = ["parser-implementations", "no-std", "embedded", "encoding"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+proptest = "1"
