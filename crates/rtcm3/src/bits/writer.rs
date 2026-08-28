@@ -24,6 +24,16 @@ impl<'a> BitWriter<'a> {
         self.data.len() * 8 - self.bit_pos
     }
 
+    /// How many whole bytes have been touched so far (bits written,
+    /// rounded up) - used to size a variable-length message's payload
+    /// after encoding it, since RTCM3 messages aren't always a whole
+    /// number of bits (unused trailing bits in the last byte are padding,
+    /// left zero by [`Self::new`]).
+    #[must_use]
+    pub const fn bytes_written(&self) -> usize {
+        self.bit_pos.div_ceil(8)
+    }
+
     /// Writes a single bit.
     ///
     /// # Errors
@@ -129,6 +139,17 @@ mod tests {
         let mut buf = [0u8; 1];
         let mut w = BitWriter::new(&mut buf);
         assert_eq!(w.write_u64(0, 9), Err(BitError::BufferFull));
+    }
+
+    #[test]
+    fn bytes_written_rounds_up_to_a_whole_byte() {
+        let mut buf = [0u8; 3];
+        let mut w = BitWriter::new(&mut buf);
+        assert_eq!(w.bytes_written(), 0);
+        w.write_u32(0, 1).unwrap();
+        assert_eq!(w.bytes_written(), 1);
+        w.write_u32(0, 15).unwrap();
+        assert_eq!(w.bytes_written(), 2);
     }
 
     #[test]
