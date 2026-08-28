@@ -69,7 +69,9 @@ mod tests {
         // Real MT1005 frame from pyrtcm's own test corpus (pygpsdata-RTCM3.log).
         let buf: [u8; 25] = hex_decode("d300133ed000038a58d9493c872f34109d07d6af48205ad7f7");
         let msg = decode(&buf).unwrap();
-        let Rtcm3Message::StationArp(m) = msg;
+        let Rtcm3Message::StationArp(m) = msg else {
+            panic!("expected StationArp");
+        };
         assert_eq!(m.reference_station_id, 0);
         assert!((m.x_meters() - 4_444_030.802_8).abs() < 1e-3);
     }

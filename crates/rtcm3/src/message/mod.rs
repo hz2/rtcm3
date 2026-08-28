@@ -1,8 +1,10 @@
 //! Message-type-dispatched (DF002) decoding/encoding of a frame's payload
 //! into a typed [`Rtcm3Message`].
 
+mod glonass_bias;
 mod station_arp;
 
+pub use glonass_bias::GlonassBias;
 pub use station_arp::StationArp;
 
 use crate::bits::{BitReader, BitWriter};
@@ -16,6 +18,8 @@ use crate::error::MessageError;
 pub enum Rtcm3Message {
     /// Stationary RTK Reference Station ARP (type 1005).
     StationArp(StationArp),
+    /// GLONASS Code-Phase Biases (type 1230).
+    GlonassBias(GlonassBias),
 }
 
 impl Rtcm3Message {
@@ -32,6 +36,7 @@ impl Rtcm3Message {
         let message_type = r.read_u16(12)?;
         match message_type {
             station_arp::TYPE => Ok(Self::StationArp(StationArp::decode(&mut r)?)),
+            glonass_bias::TYPE => Ok(Self::GlonassBias(GlonassBias::decode(&mut r)?)),
             other => Err(MessageError::UnknownMessageType(other)),
         }
     }
@@ -46,6 +51,10 @@ impl Rtcm3Message {
         match self {
             Self::StationArp(m) => {
                 w.write_u32(u32::from(station_arp::TYPE), 12)?;
+                m.encode(&mut w)?;
+            }
+            Self::GlonassBias(m) => {
+                w.write_u32(u32::from(glonass_bias::TYPE), 12)?;
                 m.encode(&mut w)?;
             }
         }
@@ -70,7 +79,9 @@ mod tests {
     fn decodes_a_real_captured_frame() {
         let payload: [u8; 19] = hex_decode("3ed000038a58d9493c872f34109d07d6af4820");
         let msg = Rtcm3Message::decode(&payload).unwrap();
-        let Rtcm3Message::StationArp(m) = msg;
+        let Rtcm3Message::StationArp(m) = msg else {
+            panic!("expected StationArp");
+        };
         assert_eq!(m.reference_station_id, 0);
     }
 
