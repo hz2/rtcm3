@@ -2,9 +2,11 @@
 //! into a typed [`Rtcm3Message`].
 
 mod glonass_bias;
+mod gps_msm7;
 mod station_arp;
 
 pub use glonass_bias::GlonassBias;
+pub use gps_msm7::{CellData, GpsMsm7, SatelliteData};
 pub use station_arp::StationArp;
 
 use crate::bits::{BitReader, BitWriter};
@@ -13,6 +15,16 @@ use crate::error::MessageError;
 /// A decoded RTCM3 message, one variant per supported message type.
 ///
 /// `#[non_exhaustive]`: more message types will be added.
+///
+/// [`GpsMsm7`] makes this enum's size dominated by its largest variant
+/// (~1.4KB, from its two 64-element field arrays): a `no_alloc` crate has
+/// no `Box` available to shrink the small variants down instead, so every
+/// value of this type costs the large variant's size regardless of which
+/// one it actually holds.
+#[allow(
+    clippy::large_enum_variant,
+    reason = "no_alloc means no Box to shrink the small variants with; see the doc comment above"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Rtcm3Message {
@@ -20,6 +32,9 @@ pub enum Rtcm3Message {
     StationArp(StationArp),
     /// GLONASS Code-Phase Biases (type 1230).
     GlonassBias(GlonassBias),
+    /// GPS Full Pseudoranges and `PhaseRanges` plus CNR, high resolution
+    /// (type 1077).
+    GpsMsm7(GpsMsm7),
 }
 
 impl Rtcm3Message {
@@ -37,6 +52,7 @@ impl Rtcm3Message {
         match message_type {
             station_arp::TYPE => Ok(Self::StationArp(StationArp::decode(&mut r)?)),
             glonass_bias::TYPE => Ok(Self::GlonassBias(GlonassBias::decode(&mut r)?)),
+            gps_msm7::TYPE => Ok(Self::GpsMsm7(GpsMsm7::decode(&mut r)?)),
             other => Err(MessageError::UnknownMessageType(other)),
         }
     }
@@ -55,6 +71,10 @@ impl Rtcm3Message {
             }
             Self::GlonassBias(m) => {
                 w.write_u32(u32::from(glonass_bias::TYPE), 12)?;
+                m.encode(&mut w)?;
+            }
+            Self::GpsMsm7(m) => {
+                w.write_u32(u32::from(gps_msm7::TYPE), 12)?;
                 m.encode(&mut w)?;
             }
         }
