@@ -137,3 +137,50 @@ mod tests {
         assert_eq!(decoded, original);
     }
 }
+
+// Fuzzes Rtcm3Message::decode over arbitrary payload bytes of varying
+// length, not just the hand-picked fixtures above. Unlike mavwire's fixed-
+// size messages, a short or arbitrary payload can legitimately run out of
+// bits partway through a message this crate supports (most sharply for
+// GpsMsm7, whose satellite/signal/cell masks can claim far more data than
+// a short payload actually has) - that's an expected BitError, not a bug,
+// so the property under test is "never panics", not "always succeeds".
+#[cfg(test)]
+mod proptests {
+    extern crate std;
+
+    use proptest::prelude::*;
+    use std::vec::Vec;
+
+    use super::Rtcm3Message;
+
+    proptest! {
+        #[test]
+        fn decode_never_panics(bytes in prop::collection::vec(any::<u8>(), 0..300)) {
+            let _ = Rtcm3Message::decode(&bytes);
+        }
+
+        #[test]
+        fn decode_never_panics_for_known_message_types(
+            message_type in prop_oneof![
+                Just(super::station_arp::TYPE),
+                Just(super::glonass_bias::TYPE),
+                Just(super::gps_msm7::TYPE),
+            ],
+            mut rest in prop::collection::vec(any::<u8>(), 0..280),
+        ) {
+            // The first two bytes carry the 12-bit type code in their high
+            // bits, matching a real payload's start; exact bit alignment
+            // with `rest` doesn't matter for a no-panic fuzz test, only
+            // that decode sees a known type code followed by arbitrary
+            // trailing content of varying length.
+            #[allow(
+                clippy::cast_possible_truncation,
+                reason = "message_type is one of three 12-bit constants, always fits these shifts"
+            )]
+            let mut buf: Vec<u8> = std::vec![(message_type >> 4) as u8, ((message_type & 0xF) << 4) as u8];
+            buf.append(&mut rest);
+            let _ = Rtcm3Message::decode(&buf);
+        }
+    }
+}
