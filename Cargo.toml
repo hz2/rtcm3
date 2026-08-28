@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/rtcm3", "crates/rtcm3-cli"]
+members = ["crates/rtcm3", "crates/rtcm3-cli", "crates/rtcm3-ffi"]
 
 [workspace.package]
 version = "0.1.0"

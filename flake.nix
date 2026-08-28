@@ -44,12 +44,17 @@
         craneLibMsrv = (crane.mkLib pkgs).overrideToolchain msrvToolchain;
 
         # cleanCargoSource only keeps Rust/Cargo-relevant files; the
-        # real-world-corpus test also needs its checked-in fixture data.
+        # real-world-corpus test also needs its checked-in fixture data, and
+        # the FFI crate needs its checked-in header, cbindgen config, and C
+        # smoke test present for the header-diff and ffi-smoke-test checks.
         src = pkgs.lib.fileset.toSource {
           root = ./.;
           fileset = pkgs.lib.fileset.unions [
             (craneLib.fileset.commonCargoSources ./.)
             ./crates/rtcm3/tests/fixtures
+            ./crates/rtcm3-ffi/include
+            ./crates/rtcm3-ffi/cbindgen.toml
+            ./crates/rtcm3-ffi/tests
           ];
         };
 
@@ -80,15 +85,29 @@
             doCheck = false;
           }
         );
+
+        rtcm3-ffi = craneLib.buildPackage (
+          commonArgs
+          // {
+            inherit cargoArtifacts;
+            pname = "rtcm3-ffi";
+            cargoExtraArgs = "-p rtcm3-ffi";
+            doCheck = false;
+            postInstall = ''
+              mkdir -p $out/include
+              cp crates/rtcm3-ffi/include/rtcm3.h $out/include/
+            '';
+          }
+        );
       in
       {
         packages = {
           default = rtcm3-cli;
-          inherit rtcm3-cli rtcm3;
+          inherit rtcm3-cli rtcm3 rtcm3-ffi;
         };
 
         checks = {
-          inherit rtcm3-cli rtcm3;
+          inherit rtcm3-cli rtcm3 rtcm3-ffi;
 
           tests = craneLib.cargoTest (commonArgs // { inherit cargoArtifacts; });
 
@@ -122,6 +141,48 @@
               inherit cargoArtifacts;
               pnameSuffix = "-nostd-verify";
               buildPhaseCargoCommand = "cargo build -p rtcm3 --target thumbv7em-none-eabi";
+              installPhaseCommand = "mkdir -p $out";
+            }
+          );
+
+          # Regenerates the C header with the pinned cbindgen version and
+          # fails if it differs from the checked-in
+          # crates/rtcm3-ffi/include/rtcm3.h, catching drift between the
+          # Rust FFI surface and the committed header (mirrors rustls-ffi's
+          # CI check).
+          header-diff = craneLib.mkCargoDerivation (
+            commonArgs
+            // {
+              inherit cargoArtifacts;
+              pnameSuffix = "-header-diff";
+              nativeBuildInputs = [ pkgs.rust-cbindgen ];
+              buildPhaseCargoCommand = ''
+                cbindgen --config crates/rtcm3-ffi/cbindgen.toml --crate rtcm3-ffi --output generated-rtcm3.h
+                diff -u crates/rtcm3-ffi/include/rtcm3.h generated-rtcm3.h
+              '';
+              installPhaseCommand = "mkdir -p $out";
+            }
+          );
+
+          # Builds the FFI staticlib, compiles crates/rtcm3-ffi/tests/smoke.c
+          # against the committed header and links it statically, then runs
+          # it. Proves the header and the compiled library agree with each
+          # other (ABI-compatible) and that decoding actually produces
+          # correct field values from C, not just that it links.
+          ffi-smoke-test = craneLib.mkCargoDerivation (
+            commonArgs
+            // {
+              inherit cargoArtifacts;
+              pnameSuffix = "-ffi-smoke-test";
+              buildPhaseCargoCommand = ''
+                cargo build -p rtcm3-ffi --release
+                $CC -Wall -Wextra -Werror -o ffi_smoke \
+                  crates/rtcm3-ffi/tests/smoke.c \
+                  -I crates/rtcm3-ffi/include \
+                  target/release/librtcm3_ffi.a \
+                  -lpthread -ldl -lm
+                ./ffi_smoke
+              '';
               installPhaseCommand = "mkdir -p $out";
             }
           );

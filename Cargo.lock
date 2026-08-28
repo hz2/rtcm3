@@ -352,6 +352,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtcm3-ffi"
+version = "0.1.0"
+dependencies = [
+ "rtcm3",
+]
+
+[[package]]
 name = "rustix"
 version = "1.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
