@@ -24,6 +24,25 @@ pub fn checksum(data: &[u8]) -> u32 {
     crc & 0x00FF_FFFF
 }
 
+// Even though `data` is a fixed-size array at this call site, checksum()'s
+// parameter type is the general &[u8], and CBMC does not infer a concrete
+// unwind bound for the *outer* of the two nested loops here on its own
+// (unlike a single flat loop over a slice, which it does handle without an
+// explicit bound) - without #[kani::unwind], this ran past 450 iterations
+// with no result. The inner `0..8` loop is a fixed literal range and needs
+// no bound of its own.
+#[cfg(kani)]
+mod kani_proofs {
+    use super::checksum;
+
+    #[kani::proof]
+    #[kani::unwind(17)]
+    fn checksum_never_panics() {
+        let data: [u8; 16] = kani::any();
+        let _ = checksum(&data);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -132,6 +132,43 @@ pub fn encode(buf: &mut [u8], payload: &[u8]) -> Result<usize, FrameError> {
     Ok(total)
 }
 
+// Frame::parse bounds-checks buf.len() against the header's own declared
+// length before ever slicing, so it never panics regardless of buffer
+// size. But both parse and encode call crc::checksum, whose outer loop
+// needs an explicit #[kani::unwind] bound regardless of caller (see
+// crc.rs) - every harness below needs one covering the largest slice
+// checksum could see in that harness (buf.len() for parse; header + the
+// fixed payload size for encode).
+#[cfg(kani)]
+mod kani_proofs {
+    use super::{Frame, encode};
+
+    #[kani::proof]
+    #[kani::unwind(17)]
+    fn parse_never_panics() {
+        let buf: [u8; 16] = kani::any();
+        let _ = Frame::parse(&buf);
+    }
+
+    #[kani::proof]
+    #[kani::unwind(17)]
+    fn encode_never_panics() {
+        let mut buf = [0u8; 32];
+        let payload: [u8; 8] = kani::any();
+        let _ = encode(&mut buf, &payload);
+    }
+
+    #[kani::proof]
+    #[kani::unwind(17)]
+    fn encode_then_parse_round_trips() {
+        let mut buf = [0u8; 32];
+        let payload: [u8; 8] = kani::any();
+        let n = encode(&mut buf, &payload).unwrap();
+        let frame = Frame::parse(&buf[..n]).unwrap();
+        assert_eq!(frame.payload(), &payload);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
