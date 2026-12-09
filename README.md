@@ -32,6 +32,10 @@ and rover receivers.
 - **Formal verification** of the CRC-24Q and frame layer with
   [Kani](#formal-verification), not just tests.
 
+**Try it in your browser:** [hz2.github.io/rtcm3](https://hz2.github.io/rtcm3/):
+paste a RTCM 3 frame and it is decoded locally by this crate compiled to
+WebAssembly. The page source and build script are in [`demo/`](demo).
+
 ## Crates
 
 | Crate | Description |
