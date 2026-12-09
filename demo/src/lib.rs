@@ -55,7 +55,52 @@ fn render(input: &str) -> String {
         Err(e) => return format!("input error: {e}"),
     };
     match rtcm3::decode(&bytes) {
-        Ok(msg) => format!("{msg:#?}"),
+        Ok(msg) => format!("{}\n--- decoded fields ---\n{msg:#?}", summary(&msg)),
         Err(e) => format!("error: {e}"),
     }
+}
+
+// one plain-language line per message, in everyday units
+fn summary(msg: &rtcm3::Rtcm3Message) -> String {
+    use rtcm3::Rtcm3Message as M;
+    match msg {
+        M::StationArp(a) => {
+            let (x, y, z) = (a.x_meters(), a.y_meters(), a.z_meters());
+            let (lat, lon, h) = ecef_to_geodetic(x, y, z);
+            format!(
+                "base station {}: ECEF x {x:.4} m, y {y:.4} m, z {z:.4} m\n= latitude {lat:.7}, longitude {lon:.7}, ellipsoid height {h:.3} m (WGS84)",
+                a.reference_station_id
+            )
+        }
+        M::GlonassBias(b) => format!(
+            "GLONASS code-phase biases from station {}",
+            b.reference_station_id
+        ),
+        M::GpsMsm7(m) => format!(
+            "GPS observations (MSM7): {} satellites, {} signals, {} cells",
+            m.num_satellites(),
+            m.num_signals(),
+            m.num_cells()
+        ),
+        // the enum is non_exhaustive
+        other => format!(
+            "{}",
+            format!("{other:?}").split('(').next().unwrap_or_default()
+        ),
+    }
+}
+
+// standard closed-form ECEF to WGS84 conversion (Bowring), good to well under a millimetre here
+fn ecef_to_geodetic(x: f64, y: f64, z: f64) -> (f64, f64, f64) {
+    let a = 6_378_137.0_f64;
+    let f = 1.0 / 298.257_223_563;
+    let b = a * (1.0 - f);
+    let e2 = f * (2.0 - f);
+    let ep2 = (a * a - b * b) / (b * b);
+    let p = x.hypot(y);
+    let th = (z * a).atan2(p * b);
+    let lat = (z + ep2 * b * th.sin().powi(3)).atan2(p - e2 * a * th.cos().powi(3));
+    let n = a / (1.0 - e2 * lat.sin().powi(2)).sqrt();
+    let h = p / lat.cos() - n;
+    (lat.to_degrees(), y.atan2(x).to_degrees(), h)
 }
