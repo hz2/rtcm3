@@ -1,6 +1,5 @@
 # rtcm3
 
-[![CI](https://github.com/hz2/rtcm3/actions/workflows/ci.yml/badge.svg)](https://github.com/hz2/rtcm3/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/rtcm3.svg)](https://crates.io/crates/rtcm3)
 [![docs.rs](https://img.shields.io/docsrs/rtcm3)](https://docs.rs/rtcm3)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -98,12 +97,32 @@ nix build .#rtcm3
 nix build .#rtcm3-ffi
 ```
 
-CI runs the identical `nix flake check -L`, so there is one source of truth
-for what "passing" means, locally and in GitHub Actions.
+`nix flake check -L` is the whole gate: it runs on our own machines before
+every release, and there is no hosted CI.
 
 Without Nix, a standard `cargo build` / `cargo test` from the workspace root
 also works with a recent stable Rust toolchain (edition 2024, MSRV tracked
 in `Cargo.toml`).
+
+## Fuzzing
+
+`fuzz/` holds [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) targets
+that feed arbitrary bytes to the decoders, including targets that skip the
+checksum so random inputs reach the message decoders instead of failing the
+CRC. Last run 2026-12-09, five minutes per target, no crashes:
+
+| target | input | runs |
+| --- | --- | --- |
+| `decode_frame` | whole frame | 53,280,298 |
+| `decode_message` | message payload with framing and CRC skipped | 9,051,494 |
+
+```sh
+nix develop .#fuzz -c sh -c 'cd fuzz && cargo fuzz run decode_frame'
+```
+
+This is testing, not proof. Kani below proves the bit layer; a proof that
+the whole decoder never panics is tracked in
+[#1](https://github.com/hz2/rtcm3/issues/1).
 
 ## Formal verification
 
