@@ -51,6 +51,34 @@ pub fn encode(message: &Rtcm3Message, buf: &mut [u8]) -> Result<usize, Rtcm3Erro
     Ok(frame::encode(buf, &payload[..payload_len])?)
 }
 
+// Whole-decoder proof. crc::checksum and BitReader::read_u64 are replaced
+// by their verified contracts (see crc.rs, bits/reader.rs): the contracts
+// are proved once in their own harnesses and the stubs only assume what
+// was proved, so the decoder proof covers every CRC outcome and every
+// value the bit reader may return.
+#[cfg(kani)]
+mod kani_proofs {
+    use super::{Rtcm3Message, decode};
+    use crate::bits::BitReader;
+
+    const MAX_LEN: usize = 25;
+
+    #[kani::proof]
+    #[kani::unwind(66)]
+    #[kani::stub_verified(crate::crc::checksum)]
+    #[kani::stub_verified(BitReader::read_u64)]
+    fn decode_never_panics() {
+        let buf: [u8; MAX_LEN] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= MAX_LEN);
+        let r = decode(&buf[..len]);
+        kani::cover!(matches!(r, Ok(Rtcm3Message::StationArp(_))));
+        kani::cover!(matches!(r, Ok(Rtcm3Message::GlonassBias(_))));
+        kani::cover!(matches!(r, Ok(Rtcm3Message::GpsMsm7(_))));
+        kani::cover!(r.is_err());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

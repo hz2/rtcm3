@@ -38,6 +38,15 @@ impl<'a> BitReader<'a> {
     /// Returns [`BitError::OutOfRange`] if `nbits` is `0` or greater than
     /// `64`, or [`BitError::UnexpectedEof`] if fewer than `nbits` bits
     /// remain.
+    #[cfg_attr(kani, kani::requires(self.bit_pos <= self.data.len() * 8))]
+    #[cfg_attr(kani, kani::modifies(&mut self.bit_pos))]
+    #[cfg_attr(kani, kani::ensures(|r: &Result<u64, BitError>| read_u64_post(
+        r,
+        nbits,
+        old(self.bit_pos),
+        self.bit_pos,
+        self.data.len() * 8,
+    )))]
     pub fn read_u64(&mut self, nbits: u32) -> Result<u64, BitError> {
         if nbits == 0 || nbits > 64 {
             return Err(BitError::OutOfRange { field: "nbits" });
@@ -142,6 +151,45 @@ impl<'a> BitReader<'a> {
         }
         self.bit_pos += nbits as usize;
         Ok(())
+    }
+}
+
+// Postcondition of read_u64, kept as a plain function so the stubbed
+// contract and its proof share one statement. Ok iff the width is valid
+// and fits in the remaining bits; the value fits the width; the cursor
+// advances by exactly the width on Ok and is untouched on Err.
+#[cfg(kani)]
+fn read_u64_post(
+    r: &Result<u64, BitError>,
+    nbits: u32,
+    old_pos: usize,
+    new_pos: usize,
+    total_bits: usize,
+) -> bool {
+    let valid = nbits != 0 && nbits <= 64 && (nbits as usize) <= total_bits - old_pos;
+    match r {
+        Ok(v) => valid && new_pos == old_pos + nbits as usize && (nbits == 64 || *v >> nbits == 0),
+        Err(_) => !valid && new_pos == old_pos,
+    }
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::BitReader;
+
+    // Largest payload (bytes) the whole-decoder proof feeds the reader.
+    const MAX_BYTES: usize = 32;
+
+    #[kani::proof_for_contract(BitReader::read_u64)]
+    #[kani::unwind(66)]
+    fn read_u64_meets_contract() {
+        let data: [u8; MAX_BYTES] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= MAX_BYTES);
+        let mut r = BitReader::new(&data[..len]);
+        r.bit_pos = kani::any();
+        let nbits: u32 = kani::any();
+        let _ = r.read_u64(nbits);
     }
 }
 

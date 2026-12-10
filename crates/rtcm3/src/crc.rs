@@ -7,9 +7,15 @@
 
 const POLY: u32 = 0x0186_4CFB;
 
+// Longest input the contract proof below covers (bytes).
+#[cfg(kani)]
+pub(crate) const MAX_PROVED_LEN: usize = 32;
+
 /// Computes the CRC-24Q checksum over `data` (for a full frame, everything
 /// from the preamble through the end of the payload).
 #[must_use]
+#[cfg_attr(kani, kani::requires(data.len() <= MAX_PROVED_LEN))]
+#[cfg_attr(kani, kani::ensures(|_| true))]
 pub fn checksum(data: &[u8]) -> u32 {
     let mut crc: u32 = 0;
     for &byte in data {
@@ -34,6 +40,15 @@ pub fn checksum(data: &[u8]) -> u32 {
 #[cfg(kani)]
 mod kani_proofs {
     use super::checksum;
+
+    #[kani::proof_for_contract(checksum)]
+    #[kani::unwind(33)]
+    fn checksum_meets_contract() {
+        let data: [u8; super::MAX_PROVED_LEN] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= data.len());
+        let _ = checksum(&data[..len]);
+    }
 
     #[kani::proof]
     #[kani::unwind(17)]

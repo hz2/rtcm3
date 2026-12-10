@@ -17,6 +17,19 @@ pub enum BitError {
     BufferFull,
 }
 
+// Lets the verified read_u64 contract be stubbed in whole-decoder proofs.
+// The field name is a fixed literal (the only one read_u64 returns).
+#[cfg(kani)]
+impl kani::Arbitrary for BitError {
+    fn any() -> Self {
+        match kani::any::<u8>() % 3 {
+            0 => Self::UnexpectedEof,
+            1 => Self::OutOfRange { field: "nbits" },
+            _ => Self::BufferFull,
+        }
+    }
+}
+
 impl fmt::Display for BitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
