@@ -124,7 +124,7 @@ CRC. Last run 2026-12-09, five minutes per target, no crashes:
 nix develop .#fuzz -c sh -c 'cd fuzz && cargo fuzz run decode_frame'
 ```
 
-This is testing, not proof. Kani below proves the bit layer; a proof that
+This is testing, not proof. Kani below proves the CRC and frame layer; a proof that
 the whole decoder never panics is tracked in
 [#1](https://github.com/hz2/rtcm3/issues/1).
 
