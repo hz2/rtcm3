@@ -156,45 +156,65 @@ impl GpsMsm7 {
         let num_cells = cell_mask.count_ones();
 
         let mut satellites = [SatelliteData::default(); MAX_SATELLITES];
-        for sat in satellites.iter_mut().take(num_satellites as usize) {
-            sat.rough_range_ms_raw = r.read_u8(8)?;
+        let mut i = 0;
+        while i < num_satellites as usize {
+            satellites[i].rough_range_ms_raw = r.read_u8(8)?;
+            i += 1;
         }
-        for sat in satellites.iter_mut().take(num_satellites as usize) {
-            sat.extended_info_raw = r.read_u8(4)?;
+        let mut i = 0;
+        while i < num_satellites as usize {
+            satellites[i].extended_info_raw = r.read_u8(4)?;
+            i += 1;
         }
-        for sat in satellites.iter_mut().take(num_satellites as usize) {
-            sat.rough_range_mod_raw = r.read_u16(10)?;
+        let mut i = 0;
+        while i < num_satellites as usize {
+            satellites[i].rough_range_mod_raw = r.read_u16(10)?;
+            i += 1;
         }
+        let mut i = 0;
         #[allow(
             clippy::cast_possible_truncation,
             reason = "DF399 is defined as a 14-bit field, so read_i32(14) always fits in i16"
         )]
-        for sat in satellites.iter_mut().take(num_satellites as usize) {
-            sat.rough_phase_range_rate_raw = r.read_i32(14)? as i16;
+        while i < num_satellites as usize {
+            satellites[i].rough_phase_range_rate_raw = r.read_i32(14)? as i16;
+            i += 1;
         }
 
         let mut cells = [CellData::default(); MAX_CELLS];
-        for cell in cells.iter_mut().take(num_cells as usize) {
-            cell.fine_pseudorange_raw = r.read_i32(20)?;
+        let mut i = 0;
+        while i < num_cells as usize {
+            cells[i].fine_pseudorange_raw = r.read_i32(20)?;
+            i += 1;
         }
-        for cell in cells.iter_mut().take(num_cells as usize) {
-            cell.fine_phase_range_raw = r.read_i32(24)?;
+        let mut i = 0;
+        while i < num_cells as usize {
+            cells[i].fine_phase_range_raw = r.read_i32(24)?;
+            i += 1;
         }
-        for cell in cells.iter_mut().take(num_cells as usize) {
-            cell.lock_time_raw = r.read_u16(10)?;
+        let mut i = 0;
+        while i < num_cells as usize {
+            cells[i].lock_time_raw = r.read_u16(10)?;
+            i += 1;
         }
-        for cell in cells.iter_mut().take(num_cells as usize) {
-            cell.half_cycle_ambiguity = r.read_bool()?;
+        let mut i = 0;
+        while i < num_cells as usize {
+            cells[i].half_cycle_ambiguity = r.read_bool()?;
+            i += 1;
         }
-        for cell in cells.iter_mut().take(num_cells as usize) {
-            cell.cnr_raw = r.read_u16(10)?;
+        let mut i = 0;
+        while i < num_cells as usize {
+            cells[i].cnr_raw = r.read_u16(10)?;
+            i += 1;
         }
+        let mut i = 0;
         #[allow(
             clippy::cast_possible_truncation,
             reason = "DF404 is defined as a 15-bit field, so read_i32(15) always fits in i16"
         )]
-        for cell in cells.iter_mut().take(num_cells as usize) {
-            cell.fine_phase_range_rate_raw = r.read_i32(15)? as i16;
+        while i < num_cells as usize {
+            cells[i].fine_phase_range_rate_raw = r.read_i32(15)? as i16;
+            i += 1;
         }
 
         Ok(Self {
@@ -267,6 +287,30 @@ impl GpsMsm7 {
         }
 
         Ok(())
+    }
+}
+
+// the decoder, with the bit reader replaced by its verified contract
+// (bits/reader.rs). The column loops are still unrolled, so the proof covers
+// readers of at most KANI_MAX_BYTES bytes (see the README).
+#[cfg(kani)]
+mod kani_proofs {
+    use super::GpsMsm7;
+    use crate::bits::BitReader;
+
+    const KANI_MAX_BYTES: usize = 22;
+
+    #[kani::proof]
+    #[kani::unwind(3)]
+    #[kani::stub_verified(BitReader::read_u64)]
+    fn decode_never_panics() {
+        let data: [u8; KANI_MAX_BYTES] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= data.len());
+        let mut r = BitReader::new(&data[..len]);
+        let result = GpsMsm7::decode(&mut r);
+        kani::cover!(result.is_ok());
+        kani::cover!(result.is_err());
     }
 }
 

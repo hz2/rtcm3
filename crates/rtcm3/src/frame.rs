@@ -141,13 +141,30 @@ pub fn encode(buf: &mut [u8], payload: &[u8]) -> Result<usize, FrameError> {
 // fixed payload size for encode).
 #[cfg(kani)]
 mod kani_proofs {
-    use super::{Frame, encode};
+    use super::{Frame, MAX_FRAME_LEN, encode};
+    use crate::error::FrameError;
 
     #[kani::proof]
     #[kani::unwind(17)]
     fn parse_never_panics() {
         let buf: [u8; 16] = kani::any();
         let _ = Frame::parse(&buf);
+    }
+
+    // the CRC is stubbed by its verified contract (crc.rs), so the whole frame
+    // size range is covered with no loop unrolled
+    #[kani::proof]
+    #[kani::stub_verified(crate::crc::checksum)]
+    fn parse_any_frame_never_panics() {
+        let buf: [u8; MAX_FRAME_LEN] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= buf.len());
+        let result = Frame::parse(&buf[..len]);
+        kani::cover!(result.is_ok());
+        kani::cover!(result == Err(FrameError::ChecksumMismatch));
+        kani::cover!(matches!(result, Err(FrameError::UnknownPreamble(_))));
+        kani::cover!(result == Err(FrameError::ReservedBitsSet));
+        kani::cover!(matches!(result, Err(FrameError::TooShort { .. })));
     }
 
     #[kani::proof]
