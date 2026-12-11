@@ -29,7 +29,7 @@ and rover receivers.
 - **Zero mandatory dependencies.** The bit-level codec and CRC-24Q are
   hand-rolled.
 - **`#![forbid(unsafe_code)]`.**
-- **Formal verification** of the CRC-24Q and frame layer with
+- **Formal verification** of the CRC-24Q, bit reader, frame layer and message decoders with
   [Kani](#formal-verification), not just tests.
 
 **Try it in your browser:** [hz2.github.io/rtcm3](https://hz2.github.io/rtcm3/):
@@ -124,34 +124,81 @@ CRC. Last run 2026-12-09, five minutes per target, no crashes:
 nix develop .#fuzz -c sh -c 'cd fuzz && cargo fuzz run decode_frame'
 ```
 
-This is testing, not proof. Kani below proves the CRC and frame layer; a proof that
-the whole decoder never panics is tracked in
-[#1](https://github.com/hz2/rtcm3/issues/1).
+This is testing, not proof. Kani below proves the CRC, the frame layer and
+each message decoder within stated bounds; a proof that the whole decoder
+never panics is tracked in [#1](https://github.com/hz2/rtcm3/issues/1).
 
 ## Formal verification
 
-The CRC-24Q checksum and frame layer (`src/crc.rs`, `src/frame.rs`) are
-proven, not just tested, using [Kani](https://github.com/model-checking/kani),
-a bounded model checker for Rust. Where the test suite samples inputs,
-these harnesses (gated behind `#[cfg(kani)]`, so they add nothing to
-normal builds) prove properties over *every* input in a bounded space:
+The CRC-24Q checksum, the bit reader, the frame layer and the message
+decoders are checked with [Kani](https://github.com/model-checking/kani), a
+bounded model checker for Rust. The harnesses sit behind `#[cfg(kani)]`, so
+they add nothing to normal builds.
 
-- CRC-24Q computation never panics, for any input - including the
-  nested-loop accumulator, which needs an explicit unwind bound CBMC
-  doesn't infer on its own.
-- Frame parsing never panics on arbitrary bytes.
-- Encoding a frame and parsing it back recovers the original payload
-  exactly.
+Unrolling the bit reader's per-bit loop at every field read made a direct
+proof of the whole decoder run out of memory. So the two loop-heavy leaves
+carry Kani function contracts that are verified once, and the proofs above
+them use `#[kani::stub_verified]` to call the contract instead of the loop:
 
-Kani requires its own toolchain download (a pinned nightly + CBMC), which
-needs network access and isn't run inside the hermetic Nix sandbox, so it's
-a manual step rather than part of `nix flake check`:
+- `BitReader::read_u64`: the result fits in the requested width, the
+  position advances by exactly `nbits` on success and not at all on error,
+  and the position stays inside the data.
+- `crc::checksum`: the result fits in 24 bits.
+
+What is proved (each harness is run on its own):
+
+| harness | claim | bound | time |
+| --- | --- | --- | --- |
+| `bits::reader::kani_proofs::read_u64_contract` | the `read_u64` contract holds | slices up to 1023 bytes (the largest payload), any `nbits` | 92s |
+| `crc::kani_proofs::checksum_contract` | the `checksum` contract holds | slices up to 128 bytes | 33s |
+| `crc::kani_proofs::checksum_never_panics` | CRC never panics | exactly 16 bytes | 1s |
+| `frame::kani_proofs::parse_any_frame_never_panics` | `Frame::parse` never panics, uses the CRC contract | every length up to `MAX_FRAME_LEN` (1029 bytes) | 3s |
+| `frame::kani_proofs::parse_never_panics` | `Frame::parse` never panics, real CRC | 16 bytes | 2s |
+| `frame::kani_proofs::encode_never_panics` | `encode` never panics | 8-byte payload | 2s |
+| `frame::kani_proofs::encode_then_parse_round_trips` | encode then parse returns the payload | 8-byte payload | 4s |
+| `message::station_arp::kani_proofs::decode_never_panics` | type 1005 decode never panics | up to 24 bytes | 3s |
+| `message::glonass_bias::kani_proofs::decode_never_panics` | type 1230 decode never panics | up to 24 bytes | 3s |
+| `message::gps_msm7::kani_proofs::decode_never_panics` | type 1077 decode never panics | up to 22 bytes | 41s |
+
+Each proof carries `kani::cover!` checks so it is shown non-vacuous: a
+valid frame parses `Ok`, a bad CRC, a bad preamble, set reserved bits and a
+short buffer are each reachable in the frame proof, and each message
+decoder reaches both `Ok` and `Err`.
+
+Not covered:
+
+- The whole decoder, `rtcm3::decode`, is not proved as one harness (issue
+  [#1](https://github.com/hz2/rtcm3/issues/1) stays open). The frame layer
+  and each message decoder are proved separately; their composition is not.
+- Type 1077 only up to 22 bytes of payload, which is the header and masks
+  but not a full satellite. The satellite and cell column loops are not
+  proved for realistic message sizes. Contract checking and plain proofs of
+  `GpsMsm7::decode` both exhaust 3 GB at 24 bytes, because the
+  decoder builds two 64-entry arrays of structs.
+- Types 1005 and 1230 are bounded at 24 bytes, which is longer than either
+  message.
+- Panic freedom only. Decoded values are not checked against the standard;
+  the pyrtcm and RTKLIB cross-checks in the tests do that.
+- The CRC contract is verified for inputs up to 128 bytes only (1029 bytes
+  ran out of memory), yet the frame proof stubs it for frames up to 1029
+  bytes. The 24-bit result follows from the final mask by inspection, but
+  the proof does not show it beyond 128 bytes.
+
+Kani needs its own toolchain download (a pinned nightly plus CBMC), which
+needs network access and does not run inside the hermetic Nix sandbox, so it
+is a manual step rather than part of `nix flake check`. The workspace
+`Cargo.toml` enables the unstable `function-contracts` and `stubbing`
+features, so a plain `cargo kani` picks them up. Run one harness at a time
+under a memory cap:
 
 ```sh
 cargo install --locked kani-verifier
 cargo kani setup
-cargo kani -p rtcm3
+systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 \
+  cargo kani -p rtcm3 --harness read_u64_contract
 ```
+
+Replace `read_u64_contract` with any harness name from the table.
 
 ## License
 

@@ -102,6 +102,26 @@ impl GlonassBias {
     }
 }
 
+// each decoder, with the bit reader replaced by its verified contract
+// (bits/reader.rs) so no per-bit loop is unrolled
+#[cfg(kani)]
+mod kani_proofs {
+    use super::GlonassBias;
+    use crate::bits::BitReader;
+
+    #[kani::proof]
+    #[kani::stub_verified(BitReader::read_u64)]
+    fn decode_never_panics() {
+        let data: [u8; 24] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= data.len());
+        let mut r = BitReader::new(&data[..len]);
+        let result = GlonassBias::decode(&mut r);
+        kani::cover!(result.is_ok());
+        kani::cover!(result.is_err());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

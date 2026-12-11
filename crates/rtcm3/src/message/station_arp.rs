@@ -112,6 +112,26 @@ fn write_i38(w: &mut BitWriter<'_>, value: i64) -> Result<(), BitError> {
     w.write_u64(bits & 0x3F_FFFF_FFFF, 38)
 }
 
+// each decoder, with the bit reader replaced by its verified contract
+// (bits/reader.rs) so no per-bit loop is unrolled
+#[cfg(kani)]
+mod kani_proofs {
+    use super::StationArp;
+    use crate::bits::BitReader;
+
+    #[kani::proof]
+    #[kani::stub_verified(BitReader::read_u64)]
+    fn decode_never_panics() {
+        let data: [u8; 24] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= data.len());
+        let mut r = BitReader::new(&data[..len]);
+        let result = StationArp::decode(&mut r);
+        kani::cover!(result.is_ok());
+        kani::cover!(result.is_err());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

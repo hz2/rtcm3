@@ -29,6 +29,18 @@ impl fmt::Display for BitError {
 
 impl core::error::Error for BitError {}
 
+// lets a stubbed bit reader return any BitError (the field name is only a label)
+#[cfg(kani)]
+impl kani::Arbitrary for BitError {
+    fn any() -> Self {
+        match kani::any::<u8>() % 3 {
+            0 => Self::UnexpectedEof,
+            1 => Self::OutOfRange { field: "nbits" },
+            _ => Self::BufferFull,
+        }
+    }
+}
+
 /// Errors from parsing a raw RTCM3 frame.
 ///
 /// Unlike a per-message checksum scheme, RTCM3's CRC-24Q covers the whole

@@ -18,6 +18,12 @@ impl<'a> BitReader<'a> {
         Self { data, bit_pos: 0 }
     }
 
+    // the reader is well formed while its position stays inside the data
+    #[cfg(kani)]
+    pub(crate) const fn invariant(&self) -> bool {
+        self.bit_pos <= self.data.len() * 8
+    }
+
     /// How many unread bits remain.
     #[must_use]
     pub const fn remaining_bits(&self) -> usize {
@@ -38,6 +44,15 @@ impl<'a> BitReader<'a> {
     /// Returns [`BitError::OutOfRange`] if `nbits` is `0` or greater than
     /// `64`, or [`BitError::UnexpectedEof`] if fewer than `nbits` bits
     /// remain.
+    #[cfg_attr(kani, kani::requires(self.invariant()))]
+    #[cfg_attr(kani, kani::modifies(&mut self.bit_pos))]
+    #[cfg_attr(kani, kani::ensures(|r| self.invariant()
+        && match r {
+            Ok(v) => (1..=64).contains(&nbits)
+                && (nbits == 64 || *v < (1u64 << nbits))
+                && self.bit_pos == old(self.bit_pos) + nbits as usize,
+            Err(_) => self.bit_pos == old(self.bit_pos),
+        }))]
     pub fn read_u64(&mut self, nbits: u32) -> Result<u64, BitError> {
         if nbits == 0 || nbits > 64 {
             return Err(BitError::OutOfRange { field: "nbits" });
@@ -142,6 +157,26 @@ impl<'a> BitReader<'a> {
         }
         self.bit_pos += nbits as usize;
         Ok(())
+    }
+}
+
+// verifies read_u64's contract once; decoder proofs then stub it
+#[cfg(kani)]
+mod kani_proofs {
+    use super::BitReader;
+
+    #[kani::proof_for_contract(BitReader::read_u64)]
+    #[kani::unwind(65)]
+    fn read_u64_contract() {
+        let data: [u8; 1023] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= data.len());
+        let mut r = BitReader {
+            data: &data[..len],
+            bit_pos: kani::any(),
+        };
+        let nbits: u32 = kani::any();
+        let _ = r.read_u64(nbits);
     }
 }
 

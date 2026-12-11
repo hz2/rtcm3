@@ -10,16 +10,20 @@ const POLY: u32 = 0x0186_4CFB;
 /// Computes the CRC-24Q checksum over `data` (for a full frame, everything
 /// from the preamble through the end of the payload).
 #[must_use]
+#[cfg_attr(kani, kani::ensures(|r| *r <= 0x00FF_FFFF))]
 pub fn checksum(data: &[u8]) -> u32 {
     let mut crc: u32 = 0;
-    for &byte in data {
-        crc ^= u32::from(byte) << 16;
+    // indexed loop: a slice iterator made the contract proof blow up
+    let mut i = 0;
+    while i < data.len() {
+        crc ^= u32::from(data[i]) << 16;
         for _ in 0..8 {
             crc <<= 1;
             if crc & 0x0100_0000 != 0 {
                 crc ^= POLY;
             }
         }
+        i += 1;
     }
     crc & 0x00FF_FFFF
 }
@@ -40,6 +44,16 @@ mod kani_proofs {
     fn checksum_never_panics() {
         let data: [u8; 16] = kani::any();
         let _ = checksum(&data);
+    }
+
+    // verifies the 24-bit result contract once, over lengths 0..=128
+    #[kani::proof_for_contract(checksum)]
+    #[kani::unwind(129)]
+    fn checksum_contract() {
+        let data: [u8; 128] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= data.len());
+        let _ = checksum(&data[..len]);
     }
 }
 
