@@ -28,7 +28,7 @@
           overlays = [ rust-overlay.overlays.default ];
         };
 
-        rustToolchain = pkgs.rust-bin.stable."1.98.0".default.override {
+        rustToolchain = pkgs.rust-bin.stable."1.101.0".default.override {
           extensions = [
             "rust-src"
             "clippy"
@@ -201,7 +201,7 @@
         # builds the browser demo (demo/build.sh)
         devShells.demo = pkgs.mkShell {
           packages = [
-            (pkgs.rust-bin.stable."1.98.0".default.override { targets = [ "wasm32-unknown-unknown" ]; })
+            (pkgs.rust-bin.stable."1.101.0".default.override { targets = [ "wasm32-unknown-unknown" ]; })
           ];
         };
 
